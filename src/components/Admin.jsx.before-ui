@@ -1,0 +1,36 @@
+import {useState,useEffect} from "react";
+const API=import.meta.env.VITE_API_URL||"http://localhost:5000/api";
+export default function Admin(){
+ const [token,setToken]=useState(sessionStorage.getItem("loveAdmin")||"");
+ const [password,setPassword]=useState("");
+ const [bookings,setBookings]=useState([]);
+ const [date,setDate]=useState("");
+ const [status,setStatus]=useState("");
+ const [error,setError]=useState("");
+ const [loading,setLoading]=useState(false);
+ async function request(path,options={}){
+  const r=await fetch(API+"/admin"+path,{...options,headers:{"Content-Type":"application/json",...(options.headers||{}),...(token?{Authorization:"Bearer "+token}:{})}});
+  const d=await r.json();if(!r.ok)throw Error(d.message);return d;
+ }
+ async function login(e){
+  e.preventDefault();setError("");
+  try{const d=await request("/login",{method:"POST",body:JSON.stringify({password})});sessionStorage.setItem("loveAdmin",d.token);setToken(d.token);setPassword("");}
+  catch(e){setError(e.message);}
+ }
+ useEffect(()=>{
+  if(!token)return;
+  let active=true;setLoading(true);setError("");
+  const q=new URLSearchParams();if(date)q.set("date",date);if(status)q.set("status",status);
+  request("/bookings?"+q).then(d=>{if(active)setBookings(d)}).catch(e=>{if(active)setError(e.message)}).finally(()=>{if(active)setLoading(false)});
+  return ()=>{active=false};
+ },[token,date,status]);
+ async function update(id,status){
+  setError("");
+  try{const b=await request("/bookings/"+id,{method:"PATCH",body:JSON.stringify({status})});setBookings(old=>old.map(x=>x._id===id?b:x).filter(x=>!statusFilter||x.status===statusFilter));}
+  catch(e){setError(e.message);}
+ }
+ const statusFilter=status;
+ function logout(){sessionStorage.removeItem("loveAdmin");setToken("");setBookings([]);setError("");}
+ if(!token)return <main className="page-container centered-page"><h1>Admin Login</h1><form className="glass-card booking-form" onSubmit={login}><label>Admin password</label><input type="password" value={password} onChange={e=>setPassword(e.target.value)} required/><button className="primary-button" type="submit">Sign in</button>{error&&<p role="alert">{error}</p>}</form><p><a href="/">Back to café</a></p></main>;
+ return <main className="page-container"><div style={{display:"flex",justifyContent:"space-between",alignItems:"center",flexWrap:"wrap",gap:12}}><h1>Reservation Dashboard</h1><button className="secondary-button" onClick={logout}>Sign out</button></div><div className="admin-stats" style={{display:"flex",gap:16,flexWrap:"wrap",margin:"24px 0"}}>{["pending","confirmed","cancelled"].map(s=><div className="glass-card" style={{padding:16,flex:1,minWidth:130}} key={s}><h2>{bookings.filter(b=>b.status===s).length}</h2><p>{s}</p></div>)}</div><p>Counts reflect the currently loaded filters (maximum 500 records).</p><div style={{display:"flex",gap:12,flexWrap:"wrap",margin:"20px 0"}}><input type="date" value={date} onChange={e=>setDate(e.target.value)}/><select value={status} onChange={e=>setStatus(e.target.value)}><option value="">All statuses</option><option value="pending">Pending</option><option value="confirmed">Confirmed</option><option value="cancelled">Cancelled</option></select></div>{loading&&<p>Loading reservations…</p>}{error&&<p role="alert" style={{color:"#fb7185"}}>{error} <button onClick={()=>{setToken("");sessionStorage.removeItem("loveAdmin")}}>Log in again</button></p>}{!loading&&!error&&!bookings.length&&<p>No reservations found.</p>}{bookings.map(b=><article key={b._id} className="glass-card" style={{padding:20,marginBottom:16}}><h2>{b.name} — Table {b.tableId}</h2><p>{b.date} at {b.time} • {b.phone}</p><p>Estimated total: ₹{b.finalPrice} • Status: {b.status}</p>{b.birthday&&<p>Birthday discount requested — verify ID at café.</p>}{b.status==="pending"&&<div style={{display:"flex",gap:10,flexWrap:"wrap"}}><button className="primary-button" onClick={()=>update(b._id,"confirmed")}>Confirm</button><button className="secondary-button" onClick={()=>{if(window.confirm("Cancel this reservation?"))update(b._id,"cancelled")}}>Cancel booking</button></div>}</article>)}<p><a href="/">Back to café</a></p></main>;
+}
